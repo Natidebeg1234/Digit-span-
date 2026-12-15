@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verbal Working Memory Digit Span Task</title>
+  <!-- Load jsPsych v7 from jsDelivr CDN -->
+  <script src="https://unpkg.com/jspsych@7.3.4"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@1.1.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-html-form@1.0.3"></script>
+  <script src="https://unpkg.com/@jspsych/plugin-survey-text@1.1.3"></script>
+  <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" type="text/css" />
+  <style>
+    body { background-color: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
+    .digit-display { font-size: 96px; font-weight: 700; letter-spacing: 2px; }
+    .fixation { font-size: 64px; color: #64748b; }
+    .box { max-width: 650px; margin: auto; text-align: left; line-height: 1.6; font-size: 18px; }
+    input[type="text"], select { font-size: 20px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; width: 100%; max-width: 320px; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <!-- Background speech audio element (looped continuously during speech block) -->
+  <audio id="bg-speech" src="chatter.mp3" loop preload="auto"></audio>
+
+  <script>
+    let participantID = "HMA-00";
+    let orderGroup = "A"; // A = Silence First, B = Speech First
+
+    const jsPsych = initJsPsych({
+      on_finish: function () {
+        // Stop audio if still playing
+        const audio = document.getElementById("bg-speech");
+        audio.pause();
+        audio.currentTime = 0;
+
+        // Filter only recall test trials for clean CSV output
+        const cleanData = jsPsych.data.get().filter({ task: "digit_recall" });
+        cleanData.localSave("csv", `${participantID}_Order${orderGroup}_digit_span.csv`);
+      }
+    });
+
+    // Helper: generate a random sequence of non-repeating adjacent digits
+    function generateDigits(length) {
+      let seq = [];
+      for (let i = 0; i < length; i++) {
+        let d;
+        do {
+          d = Math.floor(Math.random() * 9) + 1; // Digits 1-9
+        } while (i > 0 && d === seq[i - 1]);
+        seq.push(d);
+      }
+      return seq.join("");
+    }
+
+    // Helper: build one complete digit span trial (Fixation -> Digits -> Recall Input)
+    function createSpanTrial(digitString, conditionName, isPractice = false) {
+      const timelineItems = [];
+
+      // 1. Fixation cross (800 ms)
+      timelineItems.push({
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: '<div class="fixation">+</div>',
+        choices: "NO_KEYS",
+        trial_duration: 800
+      });
+
+      // 2. Present each digit for 1000 ms (1 second per digit)
+      for (let char of digitString) {
+        timelineItems.push({
+          type: jsPsychHtmlKeyboardResponse,
+          stimulus: `<div class="digit-display">${char}</div>`,
+          choices: "NO_KEYS",
+          trial_duration: 1000,
+          post_trial_gap: 150
+        });
+      }
+
+      // 3. Recall input box (works on iPad onscreen keyboard & laptop keyboard)
+      timelineItems.push({
+        type: jsPsychSurveyText,
+        questions: [
+          {
+            prompt: `<p style="font-size:22px;">Type the <strong>${digitString.length} digits</strong> in the exact order shown:</p>`,
+            name: "recalled_digits",
+            required: true
+          }
+        ],
+        button_label: "Submit Answer",
+        data: {
+          task: isPractice ? "practice" : "digit_recall",
+          condition: conditionName,
+          sequence_length: digitString.length,
+          target_digits: digitString
+        },
+        on_finish: function (data) {
+          const responseClean = (data.response.recalled_digits || "").replace(/\s+/g, "");
+          data.participant_id = participantID;
+          data.order_group = orderGroup;
+          data.response_clean = responseClean;
+          data.is_correct = responseClean === digitString ? 1 : 0;
+        }
+      });
+
+      return { timeline: timelineItems };
+    }
+
+    // Build a full block (2 trials per sequence length from 4 to 9 = 12 trials per condition)
+    function buildConditionBlock(conditionName, startAudio) {
+      const block = [];
+
+      // Instruction & audio trigger screen
+      block.push({
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: `
+          <div class="box">
+            <h2>Part: ${conditionName === "Silence" ? "Quiet Condition" : "Background Speech Condition"}</h2>
+            <p>${
+              conditionName === "Silence"
+                ? "Put your headphones on. This section will take place in <strong>complete silence</strong>."
+                : "Put your headphones on. You will hear <strong>continuous background chatter</strong>. Ignore the talking and focus strictly on memorizing the digits."
+            }</p>
+            <p>Press <strong>SPACE</strong> or tap the button below to begin.</p>
+            <button class="jspsych-btn" id="start-block-btn">Start Section</button>
+          </div>
+        `,
+        choices: [" "],
+        on_load: function () {
+          document.getElementById("start-block-btn").addEventListener("click", () => {
+            jsPsych.finishTrial();
+          });
+        },
+        on_finish: function () {
+          const audio = document.getElementById("bg-speech");
+          if (startAudio) {
+            audio.currentTime = 0;
+            audio.play().catch(err => console.warn("Audio autoplay check:", err));
+          } else {
+            audio.pause();
+            audio.currentTime = 0;
+          }
+        }
+      });
+
+      // Sequence lengths 4 through 9 (2 trials each = 12 trials)
+      for (let len = 4; len <= 9; len++) {
+        for (let rep = 1; rep <= 2; rep++) {
+          const seq = generateDigits(len);
+          block.push(createSpanTrial(seq, conditionName, false));
+        }
+      }
+
+      // Stop audio at end of block
+      block.push({
+        type: jsPsychHtmlKeyboardResponse,
+        stimulus: `<div class="box"><h3>Section Complete!</h3><p>Take a 15-second rest before continuing.</p><button class="jspsych-btn" id="next-sec">Continue</button></div>`,
+        choices: [" "],
+        on_load: function () {
+          const audio = document.getElementById("bg-speech");
+          audio.pause();
+          document.getElementById("next-sec").addEventListener("click", () => jsPsych.finishTrial());
+        }
+      });
+
+      return block;
+    }
+
+    // --- MAIN EXPERIMENT TIMELINE ---
+    const timeline = [];
+
+    // 1. Setup Form (Researcher/Participant enters ID & Counterbalance Order)
+    timeline.push({
+      type: jsPsychSurveyHtmlForm,
+      preamble: "<h2>HMA Verbal Working Memory Study</h2><p>Enter your Participant ID and assigned Group Order:</p>",
+      html: `
+        <div style="text-align:left; max-width:340px; margin:auto;">
+          <label><strong>Participant ID (e.g., HMA-11-01):</strong><br>
+            <input name="pid" type="text" required placeholder="HMA-11-01" />
+          </label><br><br>
+          <label><strong>Counterbalance Order:</strong><br>
+            <select name="order">
+              <option value="A">Order A (Silence First → Speech Second)</option>
+              <option value="B">Order B (Speech First → Silence Second)</option>
+            </select>
+          </label>
+        </div><br>
+      `,
+      button_label: "Next",
+      on_finish: function (data) {
+        participantID = data.response.pid.trim() || "HMA-00";
+        orderGroup = data.response.order;
+      }
+    });
+
+    // 2. Instructions & Practice Trials
+    timeline.push({
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: `
+        <div class="box">
+          <h2>Instructions</h2>
+          <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
+          <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
+          <p>First, let's do <strong>2 quick practice trials</strong>.</p>
+          <button class="jspsych-btn" id="prac-btn">Start Practice</button>
+        </div>
+      `,
+      choices: [" "],
+      on_load: function () {
+        document.getElementById("prac-btn").addEventListener("click", () => jsPsych.finishTrial());
+      }
+    });
+
+    timeline.push(createSpanTrial("382", "Practice", true));
+    timeline.push(createSpanTrial("7194", "Practice", true));
+
+    // 3. Conditional Blocks (Order A vs Order B)
+    const silenceBlock = {
+      timeline: buildConditionBlock("Silence", false),
+      conditional_function: () => true
+    };
+
+    const speechBlock = {
+      timeline: buildConditionBlock("Background_Speech", true),
+      conditional_function: () => true
+    };
+
+    // Route based on selected order
+    timeline.push({
+      timeline: buildConditionBlock("Silence", false),
+      conditional_function: () => orderGroup === "A"
+    });
+    timeline.push({
+      timeline: buildConditionBlock("Background_Speech", true),
+      conditional_function: () => orderGroup === "A"
+    });
+
+    timeline.push({
+      timeline: buildConditionBlock("Background_Speech", true),
+      conditional_function: () => orderGroup === "B"
+    });
+    timeline.push({
+      timeline: buildConditionBlock("Silence", false),
+      conditional_function: () => orderGroup === "B"
+    });
+
+    // 4. Completion Screen
+    timeline.push({
+      type: jsPsychHtmlKeyboardResponse,
+      stimulus: `
+        <div class="box">
+          <h2>Thank You for Participating!</h2>
+          <p>Your results file (<code>.csv</code>) is downloading automatically.</p>
+          <p>Please leave this screen open so the researcher can collect your file.</p>
+        </div>
+      `,
+      choices: "NO_KEYS",
+      trial_duration: 4000
+    });
+
+    jsPsych.run(timeline);
+  </script>
+</body>
+</html>
