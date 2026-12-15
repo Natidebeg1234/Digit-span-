@@ -2,10 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Verbal Working Memory Digit Span Task</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
     html, body {
       margin: 0;
       padding: 0;
@@ -13,110 +15,113 @@
       height: 100%;
       background-color: #f8fafc;
       color: #0f172a;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
-    body {
+    /* Lock main stage cleanly inside the visible viewport */
+    #app {
+      position: fixed;
+      inset: 0;
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 100dvh;
-      overflow-x: hidden;
-    }
-    .container {
-      width: 100%;
-      max-width: 640px;
       padding: 24px;
-      margin: auto;
-      text-align: center;
+      overflow-y: auto;
     }
     .card {
+      width: 100%;
+      max-width: 560px;
       background: #ffffff;
-      border-radius: 14px;
+      border-radius: 16px;
       padding: 32px;
       box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
       text-align: left;
       line-height: 1.6;
       font-size: 18px;
     }
-    h2, h3 { margin-top: 0; color: #0f172a; }
-    label { display: block; margin-top: 16px; font-weight: 600; font-size: 16px; }
-    input[type="text"], select {
+    .card h2, .card h3 {
+      margin-top: 0;
+      color: #0f172a;
+    }
+    /* Dead-center stimulus stage for fixation cross and digits */
+    .stimulus-stage {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      text-align: center;
+    }
+    .digit-display {
+      font-size: 110px;
+      font-weight: 800;
+      line-height: 1;
+      color: #0f172a;
+      user-select: none;
+    }
+    .fixation {
+      font-size: 72px;
+      font-weight: 400;
+      line-height: 1;
+      color: #64748b;
+      user-select: none;
+    }
+    label {
+      display: block;
+      margin-bottom: 18px;
+      font-weight: 600;
+    }
+    input[type="text"], input[type="tel"], select {
+      display: block;
       width: 100%;
       font-size: 20px;
-      padding: 12px;
-      margin-top: 6px;
-      border-radius: 8px;
-      border: 1.5px solid #cbd5e1;
+      padding: 12px 14px;
+      margin-top: 8px;
+      border: 2px solid #cbd5e1;
+      border-radius: 10px;
       background: #ffffff;
       color: #0f172a;
     }
-    input[type="text"]:focus, select:focus {
+    input:focus, select:focus {
       outline: none;
       border-color: #2563eb;
     }
     .btn {
       display: inline-block;
-      margin-top: 22px;
-      padding: 14px 28px;
+      width: 100%;
       font-size: 18px;
       font-weight: 600;
+      padding: 14px 24px;
       border: none;
       border-radius: 10px;
       background-color: #0f172a;
       color: #ffffff;
       cursor: pointer;
+      margin-top: 8px;
+      -webkit-tap-highlight-color: transparent;
     }
-    .btn:active { transform: scale(0.98); }
-    .digit-display {
-      font-size: 110px;
-      font-weight: 800;
-      line-height: 1.2;
-      padding: 24px 0;
-      letter-spacing: 2px;
-      user-select: none;
-    }
-    .fixation {
-      font-size: 72px;
-      font-weight: 600;
-      line-height: 1.2;
-      padding: 24px 0;
-      color: #64748b;
-      user-select: none;
-    }
-    .recall-box {
-      text-align: center;
-    }
-    .recall-input {
-      max-width: 300px;
-      text-align: center;
-      font-size: 28px !important;
-      letter-spacing: 6px;
-      font-weight: 700;
-    }
-    .progress-tag {
-      font-size: 14px;
-      color: #64748b;
-      margin-bottom: 12px;
+    .btn:active {
+      opacity: 0.85;
     }
   </style>
 </head>
 <body>
-  <!-- Continuous background speech audio file -->
+  <!-- Background speech audio element -->
   <audio id="bg-speech" src="chatter.mp3" loop preload="auto"></audio>
 
-  <div class="container" id="app"></div>
+  <!-- Full-viewport centered container -->
+  <div id="app"></div>
 
   <script>
     const app = document.getElementById("app");
-    const audioEl = document.getElementById("bg-speech");
+    const audio = document.getElementById("bg-speech");
 
     let participantID = "HMA-00";
     let orderGroup = "A";
     let results = [];
     let steps = [];
-    let currentStepIndex = 0;
+    let currentStep = 0;
 
-    // Generate non-repeating adjacent random digits (1-9)
+    // Generate random digit sequence without adjacent repeats
     function generateDigits(length) {
       const seq = [];
       for (let i = 0; i < length; i++) {
@@ -129,92 +134,66 @@
       return seq.join("");
     }
 
-    // Build all steps for the selected order
-    function buildExperimentSteps() {
-      const list = [];
-
-      // 1. Practice Intro
-      list.push({
+    // Build all steps for one condition block (lengths 4 to 9, 2 trials each)
+    function addConditionBlock(conditionName, playAudio) {
+      steps.push({
         type: "info",
-        title: "Instructions",
-        body: `
-          <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
-          <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
-          <p>First, let's do <strong>2 quick practice trials</strong>.</p>
-        `,
-        buttonText: "Start Practice",
-        audioAction: "stop"
-      });
-
-      // 2. Practice Trials
-      list.push({ type: "span", condition: "Practice", digits: "382", isPractice: true });
-      list.push({ type: "span", condition: "Practice", digits: "7194", isPractice: true });
-
-      // 3. Determine Block Order
-      const blocks = orderGroup === "A"
-        ? [
-            { name: "Silence", title: "Part 1: Quiet Condition", playAudio: false },
-            { name: "Background_Speech", title: "Part 2: Background Speech Condition", playAudio: true }
-          ]
-        : [
-            { name: "Background_Speech", title: "Part 1: Background Speech Condition", playAudio: true },
-            { name: "Silence", title: "Part 2: Quiet Condition", playAudio: false }
-          ];
-
-      blocks.forEach((blk, idx) => {
-        list.push({
-          type: "info",
-          title: blk.title,
-          body: blk.playAudio
-            ? `<p>Put your headphones on. You will hear <strong>continuous background chatter</strong>. Ignore the talking and focus strictly on memorizing the digits.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>`
-            : `<p>Put your headphones on. This section will take place in <strong>complete silence</strong>.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>`,
-          buttonText: "Start Section",
-          audioAction: blk.playAudio ? "play" : "stop"
-        });
-
-        // Sequence lengths 4 through 9 (2 trials each = 12 trials per block)
-        for (let len = 4; len <= 9; len++) {
-          for (let rep = 1; rep <= 2; rep++) {
-            list.push({
-              type: "span",
-              condition: blk.name,
-              digits: generateDigits(len),
-              isPractice: false
-            });
+        title: conditionName === "Silence" ? "Part: Quiet Condition" : "Part: Background Speech Condition",
+        body: conditionName === "Silence"
+          ? "<p>Put your headphones on. This section takes place in <strong>complete silence</strong>.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>"
+          : "<p>Put your headphones on. You will hear <strong>continuous background chatter</strong>. Ignore the talking and focus strictly on memorizing the digits.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>",
+        buttonText: "Start Section",
+        onContinue: () => {
+          if (playAudio) {
+            audio.currentTime = 0;
+            audio.play().catch(() => {});
+          } else {
+            audio.pause();
+            audio.currentTime = 0;
           }
         }
-
-        if (idx === 0) {
-          list.push({
-            type: "info",
-            title: "First Section Complete!",
-            body: `<p>Take a short 15-second rest before starting the second section.</p>`,
-            buttonText: "Continue",
-            audioAction: "stop"
-          });
-        }
       });
 
-      // 4. Final Finish Screen
-      list.push({ type: "finish" });
-      return list;
+      for (let len = 4; len <= 9; len++) {
+        for (let rep = 1; rep <= 2; rep++) {
+          steps.push({
+            type: "trial",
+            condition: conditionName,
+            isPractice: false,
+            digits: generateDigits(len)
+          });
+        }
+      }
+
+      steps.push({
+        type: "info",
+        title: "Section Complete!",
+        body: "<p>Take a short 15-second rest before continuing.</p>",
+        buttonText: "Continue",
+        onEnter: () => {
+          audio.pause();
+        }
+      });
     }
 
-    function renderSetup() {
+    // Render Setup Screen
+    function showSetup() {
       app.innerHTML = `
         <div class="card">
           <h2>HMA Verbal Working Memory Study</h2>
           <p>Enter your Participant ID and assigned Group Order:</p>
           <form id="setup-form">
-            <label for="pid">Participant ID (e.g., HMA-11-01):</label>
-            <input id="pid" type="text" required placeholder="HMA-11-01" autocomplete="off" />
-
-            <label for="order">Counterbalance Order:</label>
-            <select id="order">
-              <option value="A">Order A (Silence First → Speech Second)</option>
-              <option value="B">Order B (Speech First → Silence Second)</option>
-            </select>
-
+            <label>
+              Participant ID (e.g., HMA-11-01):
+              <input id="pid-input" type="text" required placeholder="HMA-11-01" />
+            </label>
+            <label>
+              Counterbalance Order:
+              <select id="order-input">
+                <option value="A">Order A (Silence First → Speech Second)</option>
+                <option value="B">Order B (Speech First → Silence Second)</option>
+              </select>
+            </label>
             <button type="submit" class="btn">Begin Experiment</button>
           </form>
         </div>
@@ -222,18 +201,53 @@
 
       document.getElementById("setup-form").addEventListener("submit", (e) => {
         e.preventDefault();
-        participantID = (document.getElementById("pid").value || "HMA-00").trim();
-        orderGroup = document.getElementById("order").value || "A";
-        results = [];
-        steps = buildExperimentSteps();
-        currentStepIndex = 0;
+        participantID = document.getElementById("pid-input").value.trim() || "HMA-00";
+        orderGroup = document.getElementById("order-input").value || "A";
+        buildTimeline();
         runNextStep();
       });
     }
 
+    // Build flat linear sequence of all screens and trials
+    function buildTimeline() {
+      steps = [];
+      results = [];
+      currentStep = 0;
+
+      // Instructions
+      steps.push({
+        type: "info",
+        title: "Instructions",
+        body: `
+          <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
+          <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
+          <p>First, let's do <strong>2 quick practice trials</strong>.</p>
+        `,
+        buttonText: "Start Practice"
+      });
+
+      // 2 Practice trials
+      steps.push({ type: "trial", condition: "Practice", isPractice: true, digits: "382" });
+      steps.push({ type: "trial", condition: "Practice", isPractice: true, digits: "7194" });
+
+      // Counterbalanced test blocks
+      if (orderGroup === "A") {
+        addConditionBlock("Silence", false);
+        addConditionBlock("Background_Speech", true);
+      } else {
+        addConditionBlock("Background_Speech", true);
+        addConditionBlock("Silence", false);
+      }
+
+      // Completion screen
+      steps.push({ type: "end" });
+    }
+
     function runNextStep() {
-      if (currentStepIndex >= steps.length) return;
-      const step = steps[currentStepIndex];
+      const step = steps[currentStep++];
+      if (!step) return;
+
+      if (step.onEnter) step.onEnter();
 
       if (step.type === "info") {
         app.innerHTML = `
@@ -244,69 +258,62 @@
           </div>
         `;
         document.getElementById("step-btn").addEventListener("click", () => {
-          if (step.audioAction === "play") {
-            audioEl.currentTime = 0;
-            audioEl.play().catch(() => {});
-          } else if (step.audioAction === "stop") {
-            audioEl.pause();
-            audioEl.currentTime = 0;
-          }
-          currentStepIndex++;
+          if (step.onContinue) step.onContinue();
           runNextStep();
         });
-      } else if (step.type === "span") {
-        runDigitSequence(step);
-      } else if (step.type === "finish") {
-        audioEl.pause();
-        audioEl.currentTime = 0;
+      } else if (step.type === "trial") {
+        runDigitTrial(step);
+      } else if (step.type === "end") {
+        audio.pause();
         downloadCSV();
         app.innerHTML = `
           <div class="card">
             <h2>Thank You for Participating!</h2>
-            <p>Your results file (<code>${participantID}_Order${orderGroup}_digit_span.csv</code>) has been generated.</p>
-            <p>If it did not download automatically, tap the button below:</p>
-            <button id="dl-btn" class="btn">Download Results (.csv)</button>
+            <p>Your results file (<code>.csv</code>) has been generated and downloaded.</p>
+            <p>Please leave this screen open so the researcher can collect your file.</p>
+            <button id="redownload-btn" class="btn">Download CSV Again</button>
           </div>
         `;
-        document.getElementById("dl-btn").addEventListener("click", downloadCSV);
+        document.getElementById("redownload-btn").addEventListener("click", downloadCSV);
       }
     }
 
-    function runDigitSequence(step) {
-      const digits = step.digits.split("");
-      let idx = 0;
-
-      // Show fixation cross for 800 ms
-      app.innerHTML = `<div class="fixation">+</div>`;
+    function runDigitTrial(trial) {
+      // 1. Show fixation cross for 800ms
+      app.innerHTML = `<div class="stimulus-stage"><div class="fixation">+</div></div>`;
 
       setTimeout(() => {
-        showNextDigit();
+        showDigitAtIndex(trial, 0);
       }, 800);
-
-      function showNextDigit() {
-        if (idx < digits.length) {
-          app.innerHTML = `<div class="digit-display">${digits[idx]}</div>`;
-          idx++;
-          setTimeout(() => {
-            // 150 ms blank inter-digit gap
-            app.innerHTML = ``;
-            setTimeout(showNextDigit, 150);
-          }, 1000);
-        } else {
-          showRecallForm(step);
-        }
-      }
     }
 
-    function showRecallForm(step) {
+    function showDigitAtIndex(trial, idx) {
+      if (idx >= trial.digits.length) {
+        showRecallInput(trial);
+        return;
+      }
+
+      // Show single digit for 1000ms
+      app.innerHTML = `<div class="stimulus-stage"><div class="digit-display">${trial.digits[idx]}</div></div>`;
+
+      setTimeout(() => {
+        // 150ms blank inter-stimulus interval
+        app.innerHTML = `<div class="stimulus-stage"></div>`;
+        setTimeout(() => {
+          showDigitAtIndex(trial, idx + 1);
+        }, 150);
+      }, 1000);
+    }
+
+    function showRecallInput(trial) {
       const startTime = performance.now();
       app.innerHTML = `
-        <div class="card recall-box">
-          <div class="progress-tag">${step.isPractice ? "Practice Trial" : step.condition.replace("_", " ")}</div>
-          <p style="font-size:22px; margin-top:0;">Type the <strong>${step.digits.length} digits</strong> in the exact order shown:</p>
+        <div class="card">
+          <p style="font-size: 20px; margin-top: 0;">
+            Type the <strong>${trial.digits.length} digits</strong> in the exact order shown:
+          </p>
           <form id="recall-form">
-            <input id="recall-input" class="recall-input" type="text" inputmode="numeric" pattern="[0-9]*" required autocomplete="off" />
-            <br>
+            <input id="recall-input" type="tel" inputmode="numeric" pattern="[0-9]*" autocomplete="off" required />
             <button type="submit" class="btn">Submit Answer</button>
           </form>
         </div>
@@ -320,20 +327,19 @@
         const rtMs = Math.round(performance.now() - startTime);
         const responseClean = (inputEl.value || "").replace(/\s+/g, "");
 
-        if (!step.isPractice) {
+        if (!trial.isPractice) {
           results.push({
             participant_id: participantID,
             order_group: orderGroup,
-            condition: step.condition,
-            sequence_length: step.digits.length,
-            target_digits: step.digits,
+            condition: trial.condition,
+            sequence_length: trial.digits.length,
+            target_digits: trial.digits,
             response_clean: responseClean,
-            is_correct: responseClean === step.digits ? 1 : 0,
+            is_correct: responseClean === trial.digits ? 1 : 0,
             rt_ms: rtMs
           });
         }
 
-        currentStepIndex++;
         runNextStep();
       });
     }
@@ -349,21 +355,33 @@
         "is_correct",
         "rt_ms"
       ];
-      const rows = results.map(r => headers.map(h => `"${r[h]}"`).join(","));
-      const csvContent = [headers.join(","), ...rows].join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
+      const rows = [headers.join(",")];
+      results.forEach((r) => {
+        rows.push([
+          `"${r.participant_id}"`,
+          `"${r.order_group}"`,
+          `"${r.condition}"`,
+          r.sequence_length,
+          `"${r.target_digits}"`,
+          `"${r.response_clean}"`,
+          r.is_correct,
+          r.rt_ms
+        ].join(","));
+      });
 
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${participantID}_Order${orderGroup}_digit_span.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
+      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${participantID}_Order${orderGroup}_digit_span.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
     }
 
-    // Start app immediately
-    renderSetup();
+    // Launch setup screen immediately
+    showSetup();
   </script>
 </body>
 </html>
