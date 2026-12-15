@@ -6,21 +6,27 @@
   <title>Verbal Working Memory Digit Span Task</title>
   <style>
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
       padding: 0;
+      width: 100%;
+      height: 100%;
       background-color: #f8fafc;
       color: #0f172a;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: hidden;
     }
     .container {
       width: 100%;
       max-width: 640px;
       padding: 24px;
+      margin: auto;
       text-align: center;
     }
     .card {
@@ -64,370 +70,16 @@
     .digit-display {
       font-size: 110px;
       font-weight: 800;
+      line-height: 1.2;
+      padding: 24px 0;
       letter-spacing: 2px;
       user-select: none;
     }
     .fixation {
       font-size: 72px;
       font-weight: 600;
-      color: #64748b;
-      user-select: none;
-    }
-    .recall-box {
-      text-align: center;
-    }
-    .recall-input {
-      max-width: 300px;
-      text-align: center;
-      font-size: 28px !important;
-      letter-spacing: 6px;
-      font-weight: 700;
-    }
-    .progress-tag {
-      font-size: 14px;
-      color: #64748b;
-      margin-bottom: 12px;
-    }
-  </style>
-</head>
-<body>
-  <!-- Continuous background speech audio file -->
-  <audio id="bg-speech" src="chatter.mp3" loop preload="auto"></audio>
-
-  <div class="container" id="app"></div>
-
-  <script>
-    const app = document.getElementById("app");
-    const audioEl = document.getElementById("bg-speech");
-
-    let participantID = "HMA-00";
-    let orderGroup = "A";
-    let results = [];
-    let steps = [];
-    let currentStepIndex = 0;
-
-    // Generate non-repeating adjacent random digits (1-9)
-    function generateDigits(length) {
-      const seq = [];
-      for (let i = 0; i < length; i++) {
-        let d;
-        do {
-          d = Math.floor(Math.random() * 9) + 1;
-        } while (i > 0 && d === seq[i - 1]);
-        seq.push(d);
-      }
-      return seq.join("");
-    }
-
-    // Build all steps for the selected order
-    function buildExperimentSteps() {
-      const list = [];
-
-      // 1. Practice Intro
-      list.push({
-        type: "info",
-        title: "Instructions",
-        body: `
-          <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
-          <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
-          <p>First, let's do <strong>2 quick practice trials</strong>.</p>
-        `,
-        buttonText: "Start Practice",
-        audioAction: "stop"
-      });
-
-      // 2. Practice Trials
-      list.push({ type: "span", condition: "Practice", digits: "382", isPractice: true });
-      list.push({ type: "span", condition: "Practice", digits: "7194", isPractice: true });
-
-      // 3. Determine Block Order
-      const blocks = orderGroup === "A"
-        ? [
-            { name: "Silence", title: "Part 1: Quiet Condition", playAudio: false },
-            { name: "Background_Speech", title: "Part 2: Background Speech Condition", playAudio: true }
-          ]
-        : [
-            { name: "Background_Speech", title: "Part 1: Background Speech Condition", playAudio: true },
-            { name: "Silence", title: "Part 2: Quiet Condition", playAudio: false }
-          ];
-
-      blocks.forEach((blk, idx) => {
-        list.push({
-          type: "info",
-          title: blk.title,
-          body: blk.playAudio
-            ? `<p>Put your headphones on. You will hear <strong>continuous background chatter</strong>. Ignore the talking and focus strictly on memorizing the digits.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>`
-            : `<p>Put your headphones on. This section will take place in <strong>complete silence</strong>.</p><p>Tap <strong>Start Section</strong> when you are ready.</p>`,
-          buttonText: "Start Section",
-          audioAction: blk.playAudio ? "play" : "stop"
-        });
-
-        // Sequence lengths 4 through 9 (2 trials each = 12 trials per block)
-        for (let len = 4; len <= 9; len++) {
-          for (let rep = 1; rep <= 2; rep++) {
-            list.push({
-              type: "span",
-              condition: blk.name,
-              digits: generateDigits(len),
-              isPractice: false
-            });
-          }
-        }
-
-        if (idx === 0) {
-          list.push({
-            type: "info",
-            title: "First Section Complete!",
-            body: `<p>Take a short 15-second rest before starting the second section.</p>`,
-            buttonText: "Continue",
-            audioAction: "stop"
-          });
-        }
-      });
-
-      // 4. Final Finish Screen
-      list.push({ type: "finish" });
-      return list;
-    }
-
-    function renderSetup() {
-      app.innerHTML = `
-        <div class="card">
-          <h2>HMA Verbal Working Memory Study</h2>
-          <p>Enter your Participant ID and assigned Group Order:</p>
-          <form id="setup-form">
-            <label for="pid">Participant ID (e.g., HMA-11-01):</label>
-            <input id="pid" type="text" required placeholder="HMA-11-01" autocomplete="off" />
-
-            <label for="order">Counterbalance Order:</label>
-            <select id="order">
-              <option value="A">Order A (Silence First → Speech Second)</option>
-              <option value="B">Order B (Speech First → Silence Second)</option>
-            </select>
-
-            <button type="submit" class="btn">Begin Experiment</button>
-          </form>
-        </div>
-      `;
-
-      document.getElementById("setup-form").addEventListener("submit", (e) => {
-        e.preventDefault();
-        participantID = (document.getElementById("pid").value || "HMA-00").trim();
-        orderGroup = document.getElementById("order").value || "A";
-        results = [];
-        steps = buildExperimentSteps();
-        currentStepIndex = 0;
-        runNextStep();
-      });
-    }
-
-    function runNextStep() {
-      if (currentStepIndex >= steps.length) return;
-      const step = steps[currentStepIndex];
-
-      if (step.type === "info") {
-        app.innerHTML = `
-          <div class="card">
-            <h2>${step.title}</h2>
-            ${step.body}
-            <button id="step-btn" class="btn">${step.buttonText}</button>
-          </div>
-        `;
-        document.getElementById("step-btn").addEventListener("click", () => {
-          if (step.audioAction === "play") {
-            audioEl.currentTime = 0;
-            audioEl.play().catch(() => {});
-          } else if (step.audioAction === "stop") {
-            audioEl.pause();
-            audioEl.currentTime = 0;
-          }
-          currentStepIndex++;
-          runNextStep();
-        });
-      } else if (step.type === "span") {
-        runDigitSequence(step);
-      } else if (step.type === "finish") {
-        audioEl.pause();
-        audioEl.currentTime = 0;
-        downloadCSV();
-        app.innerHTML = `
-          <div class="card">
-            <h2>Thank You for Participating!</h2>
-            <p>Your results file (<code>${participantID}_Order${orderGroup}_digit_span.csv</code>) has been generated.</p>
-            <p>If it did not download automatically, tap the button below:</p>
-            <button id="dl-btn" class="btn">Download Results (.csv)</button>
-          </div>
-        `;
-        document.getElementById("dl-btn").addEventListener("click", downloadCSV);
-      }
-    }
-
-    function runDigitSequence(step) {
-      const digits = step.digits.split("");
-      let idx = 0;
-
-      // Show fixation cross for 800 ms
-      app.innerHTML = `<div class="fixation">+</div>`;
-
-      setTimeout(() => {
-        showNextDigit();
-      }, 800);
-
-      function showNextDigit() {
-        if (idx < digits.length) {
-          app.innerHTML = `<div class="digit-display">${digits[idx]}</div>`;
-          idx++;
-          setTimeout(() => {
-            // 150 ms blank inter-digit gap
-            app.innerHTML = ``;
-            setTimeout(showNextDigit, 150);
-          }, 1000);
-        } else {
-          showRecallForm(step);
-        }
-      }
-    }
-
-    function showRecallForm(step) {
-      const startTime = performance.now();
-      app.innerHTML = `
-        <div class="card recall-box">
-          <div class="progress-tag">${step.isPractice ? "Practice Trial" : step.condition.replace("_", " ")}</div>
-          <p style="font-size:22px; margin-top:0;">Type the <strong>${step.digits.length} digits</strong> in the exact order shown:</p>
-          <form id="recall-form">
-            <input id="recall-input" class="recall-input" type="text" inputmode="numeric" pattern="[0-9]*" required autocomplete="off" />
-            <br>
-            <button type="submit" class="btn">Submit Answer</button>
-          </form>
-        </div>
-      `;
-
-      const inputEl = document.getElementById("recall-input");
-      inputEl.focus();
-
-      document.getElementById("recall-form").addEventListener("submit", (e) => {
-        e.preventDefault();
-        const rtMs = Math.round(performance.now() - startTime);
-        const responseClean = (inputEl.value || "").replace(/\s+/g, "");
-
-        if (!step.isPractice) {
-          results.push({
-            participant_id: participantID,
-            order_group: orderGroup,
-            condition: step.condition,
-            sequence_length: step.digits.length,
-            target_digits: step.digits,
-            response_clean: responseClean,
-            is_correct: responseClean === step.digits ? 1 : 0,
-            rt_ms: rtMs
-          });
-        }
-
-        currentStepIndex++;
-        runNextStep();
-      });
-    }
-
-    function downloadCSV() {
-      const headers = [
-        "participant_id",
-        "order_group",
-        "condition",
-        "sequence_length",
-        "target_digits",
-        "response_clean",
-        "is_correct",
-        "rt_ms"
-      ];
-      const rows = results.map(r => headers.map(h => `"${r[h]}"`).join(","));
-      const csvContent = [headers.join(","), ...rows].join("\n");
-      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-      const url = URL.createObjectURL(blob);
-
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `${participantID}_Order${orderGroup}_digit_span.csv`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-    }
-
-    // Start app immediately
-    renderSetup();
-  </script>
-</body>
-</html><!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Verbal Working Memory Digit Span Task</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 0;
-      background-color: #f8fafc;
-      color: #0f172a;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 100vh;
-    }
-    .container {
-      width: 100%;
-      max-width: 640px;
-      padding: 24px;
-      text-align: center;
-    }
-    .card {
-      background: #ffffff;
-      border-radius: 14px;
-      padding: 32px;
-      box-shadow: 0 4px 20px rgba(15, 23, 42, 0.08);
-      text-align: left;
-      line-height: 1.6;
-      font-size: 18px;
-    }
-    h2, h3 { margin-top: 0; color: #0f172a; }
-    label { display: block; margin-top: 16px; font-weight: 600; font-size: 16px; }
-    input[type="text"], select {
-      width: 100%;
-      font-size: 20px;
-      padding: 12px;
-      margin-top: 6px;
-      border-radius: 8px;
-      border: 1.5px solid #cbd5e1;
-      background: #ffffff;
-      color: #0f172a;
-    }
-    input[type="text"]:focus, select:focus {
-      outline: none;
-      border-color: #2563eb;
-    }
-    .btn {
-      display: inline-block;
-      margin-top: 22px;
-      padding: 14px 28px;
-      font-size: 18px;
-      font-weight: 600;
-      border: none;
-      border-radius: 10px;
-      background-color: #0f172a;
-      color: #ffffff;
-      cursor: pointer;
-    }
-    .btn:active { transform: scale(0.98); }
-    .digit-display {
-      font-size: 110px;
-      font-weight: 800;
-      letter-spacing: 2px;
-      user-select: none;
-    }
-    .fixation {
-      font-size: 72px;
-      font-weight: 600;
+      line-height: 1.2;
+      padding: 24px 0;
       color: #64748b;
       user-select: none;
     }
