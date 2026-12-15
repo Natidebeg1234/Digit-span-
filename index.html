@@ -4,41 +4,47 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Verbal Working Memory Digit Span Task</title>
-  <!-- Load jsPsych v7 and official plugins -->
   <script src="https://unpkg.com/jspsych@7.3.4"></script>
   <script src="https://unpkg.com/@jspsych/plugin-html-keyboard-response@1.1.3"></script>
   <script src="https://unpkg.com/@jspsych/plugin-html-button-response@1.1.3"></script>
-  <script src="https://unpkg.com/@jspsych/plugin-survey-html-form@1.0.3"></script>
   <script src="https://unpkg.com/@jspsych/plugin-survey-text@1.1.3"></script>
   <link href="https://unpkg.com/jspsych@7.3.4/css/jspsych.css" rel="stylesheet" type="text/css" />
   <style>
-    body { background-color: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; }
+    body { background-color: #f8fafc; color: #0f172a; font-family: system-ui, -apple-system, sans-serif; margin: 0; padding: 0; }
     .digit-display { font-size: 96px; font-weight: 700; letter-spacing: 2px; }
     .fixation { font-size: 64px; color: #64748b; }
-    .box { max-width: 650px; margin: auto; text-align: left; line-height: 1.6; font-size: 18px; }
-    input[type="text"], select { font-size: 20px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; width: 100%; max-width: 320px; margin-top: 6px; }
-    .jspsych-btn { font-size: 18px; padding: 12px 24px; border-radius: 8px; margin-top: 12px; }
+    .box { max-width: 650px; margin: 40px auto; padding: 24px; text-align: left; line-height: 1.6; font-size: 18px; }
+    .setup-card { max-width: 420px; margin: 80px auto; padding: 28px; background: #ffffff; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }
+    input[type="text"], select { font-size: 18px; padding: 10px; border-radius: 8px; border: 1px solid #cbd5e1; width: 100%; box-sizing: border-box; margin-top: 6px; }
+    .start-btn, .jspsych-btn { font-size: 18px; padding: 12px 24px; border-radius: 8px; border: 1px solid #cbd5e1; background: #0f172a; color: #ffffff; cursor: pointer; margin-top: 16px; }
+    .jspsych-btn { background: #ffffff; color: #0f172a; }
   </style>
 </head>
 <body>
-  <!-- Background speech audio element -->
   <audio id="bg-speech" src="chatter.mp3" loop preload="auto"></audio>
 
+  <!-- Step 0: Pure HTML Setup Form (100% reliable before jsPsych starts) -->
+  <div id="setup-screen" class="setup-card">
+    <h2 style="margin-top:0;">HMA Verbal Working Memory Study</h2>
+    <p>Enter your Participant ID and assigned Group Order:</p>
+    <form id="setup-form">
+      <label><strong>Participant ID (e.g., HMA-11-01):</strong>
+        <input id="pid-input" type="text" required placeholder="HMA-11-01" />
+      </label><br><br>
+      <label><strong>Counterbalance Order:</strong>
+        <select id="order-input">
+          <option value="A">Order A (Silence First → Speech Second)</option>
+          <option value="B">Order B (Speech First → Silence Second)</option>
+        </select>
+      </label><br>
+      <button type="submit" class="start-btn">Begin Experiment</button>
+    </form>
+  </div>
+
+  <!-- jsPsych mounts here once setup is submitted -->
+  <div id="jspsych-target"></div>
+
   <script>
-    let participantID = "HMA-00";
-    let orderGroup = "A";
-
-    const jsPsych = initJsPsych({
-      on_finish: function () {
-        const audio = document.getElementById("bg-speech");
-        audio.pause();
-        audio.currentTime = 0;
-
-        const cleanData = jsPsych.data.get().filter({ task: "digit_recall" });
-        cleanData.localSave("csv", `${participantID}_Order${orderGroup}_digit_span.csv`);
-      }
-    });
-
     function generateDigits(length) {
       let seq = [];
       for (let i = 0; i < length; i++) {
@@ -51,7 +57,7 @@
       return seq.join("");
     }
 
-    function createSpanTrial(digitString, conditionName, isPractice, activeOrder) {
+    function createSpanTrial(digitString, conditionName, isPractice, participantID, orderGroup) {
       const items = [];
 
       // 1. Fixation cross (800 ms)
@@ -99,20 +105,13 @@
         }
       });
 
-      // Wrap in conditional_function only if tied to Order A or Order B
-      if (activeOrder) {
-        return items.map(trial => ({
-          ...trial,
-          conditional_function: () => orderGroup === activeOrder
-        }));
-      }
       return items;
     }
 
-    function buildConditionBlock(conditionName, playAudio, activeOrder) {
+    function buildConditionBlock(conditionName, playAudio, participantID, orderGroup) {
       let trials = [];
 
-      // Native button screen (works cleanly on iPad touch and desktop click)
+      // Section intro screen
       trials.push({
         type: jsPsychHtmlButtonResponse,
         stimulus: `
@@ -127,7 +126,6 @@
           </div>
         `,
         choices: ["Start Section"],
-        conditional_function: () => orderGroup === activeOrder,
         on_finish: function () {
           const audio = document.getElementById("bg-speech");
           if (playAudio) {
@@ -144,7 +142,7 @@
       for (let len = 4; len <= 9; len++) {
         for (let rep = 1; rep <= 2; rep++) {
           const seq = generateDigits(len);
-          trials = trials.concat(createSpanTrial(seq, conditionName, false, activeOrder));
+          trials = trials.concat(createSpanTrial(seq, conditionName, false, participantID, orderGroup));
         }
       }
 
@@ -158,7 +156,6 @@
           </div>
         `,
         choices: ["Continue"],
-        conditional_function: () => orderGroup === activeOrder,
         on_load: function () {
           const audio = document.getElementById("bg-speech");
           audio.pause();
@@ -168,73 +165,71 @@
       return trials;
     }
 
-    // --- BUILD COMPLETE TIMELINE UP FRONT ---
-    let timeline = [];
+    // Handle Setup Form submission and launch flat jsPsych timeline
+    document.getElementById("setup-form").addEventListener("submit", function (e) {
+      e.preventDefault();
+      const participantID = document.getElementById("pid-input").value.trim() || "HMA-00";
+      const orderGroup = document.getElementById("order-input").value || "A";
 
-    // 1. Setup Form
-    timeline.push({
-      type: jsPsychSurveyHtmlForm,
-      preamble: "<h2>HMA Verbal Working Memory Study</h2><p>Enter your Participant ID and assigned Group Order:</p>",
-      html: `
-        <div style="text-align:left; max-width:340px; margin:auto;">
-          <label><strong>Participant ID (e.g., HMA-11-01):</strong><br>
-            <input name="pid" type="text" required placeholder="HMA-11-01" />
-          </label><br><br>
-          <label><strong>Counterbalance Order:</strong><br>
-            <select name="order">
-              <option value="A">Order A (Silence First → Speech Second)</option>
-              <option value="B">Order B (Speech First → Silence Second)</option>
-            </select>
-          </label>
-        </div><br>
-      `,
-      button_label: "Next",
-      on_finish: function (data) {
-        participantID = (data.response.pid || "HMA-00").trim();
-        orderGroup = data.response.order || "A";
+      // Hide setup form
+      document.getElementById("setup-screen").style.display = "none";
+
+      const jsPsych = initJsPsych({
+        display_element: "jspsych-target",
+        on_finish: function () {
+          const audio = document.getElementById("bg-speech");
+          audio.pause();
+          audio.currentTime = 0;
+
+          const cleanData = jsPsych.data.get().filter({ task: "digit_recall" });
+          cleanData.localSave("csv", `${participantID}_Order${orderGroup}_digit_span.csv`);
+        }
+      });
+
+      let timeline = [];
+
+      // 1. Instructions
+      timeline.push({
+        type: jsPsychHtmlButtonResponse,
+        stimulus: `
+          <div class="box">
+            <h2>Instructions</h2>
+            <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
+            <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
+            <p>First, let's do <strong>2 quick practice trials</strong>.</p>
+          </div>
+        `,
+        choices: ["Start Practice"]
+      });
+
+      // 2. Practice Trials
+      timeline = timeline.concat(createSpanTrial("382", "Practice", true, participantID, orderGroup));
+      timeline = timeline.concat(createSpanTrial("7194", "Practice", true, participantID, orderGroup));
+
+      // 3. Add ONLY the selected order's two blocks in sequence
+      if (orderGroup === "A") {
+        timeline = timeline.concat(buildConditionBlock("Silence", false, participantID, orderGroup));
+        timeline = timeline.concat(buildConditionBlock("Background_Speech", true, participantID, orderGroup));
+      } else {
+        timeline = timeline.concat(buildConditionBlock("Background_Speech", true, participantID, orderGroup));
+        timeline = timeline.concat(buildConditionBlock("Silence", false, participantID, orderGroup));
       }
+
+      // 4. Completion screen
+      timeline.push({
+        type: jsPsychHtmlButtonResponse,
+        stimulus: `
+          <div class="box">
+            <h2>Thank You for Participating!</h2>
+            <p>Your results file (<code>.csv</code>) is downloading automatically.</p>
+            <p>Please leave this screen open so the researcher can collect your file.</p>
+          </div>
+        `,
+        choices: ["Finish"]
+      });
+
+      jsPsych.run(timeline);
     });
-
-    // 2. Instructions Screen (Native Button)
-    timeline.push({
-      type: jsPsychHtmlButtonResponse,
-      stimulus: `
-        <div class="box">
-          <h2>Instructions</h2>
-          <p>Numbers will appear on the screen <strong>one at a time</strong> (1 second each).</p>
-          <p>After the sequence ends, type the numbers back in the <strong>exact same order</strong>.</p>
-          <p>First, let's do <strong>2 quick practice trials</strong>.</p>
-        </div>
-      `,
-      choices: ["Start Practice"]
-    });
-
-    // 3. Practice Trials
-    timeline = timeline.concat(createSpanTrial("382", "Practice", true, null));
-    timeline = timeline.concat(createSpanTrial("7194", "Practice", true, null));
-
-    // 4. Order A Blocks (Silence -> Speech)
-    timeline = timeline.concat(buildConditionBlock("Silence", false, "A"));
-    timeline = timeline.concat(buildConditionBlock("Background_Speech", true, "A"));
-
-    // 5. Order B Blocks (Speech -> Silence)
-    timeline = timeline.concat(buildConditionBlock("Background_Speech", true, "B"));
-    timeline = timeline.concat(buildConditionBlock("Silence", false, "B"));
-
-    // 6. Final Completion Screen
-    timeline.push({
-      type: jsPsychHtmlButtonResponse,
-      stimulus: `
-        <div class="box">
-          <h2>Thank You for Participating!</h2>
-          <p>Your results file (<code>.csv</code>) is downloading automatically.</p>
-          <p>Please leave this screen open so the researcher can collect your file.</p>
-        </div>
-      `,
-      choices: ["Finish"]
-    });
-
-    jsPsych.run(timeline);
   </script>
 </body>
 </html>
